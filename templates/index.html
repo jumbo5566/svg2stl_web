@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gerber → STL 转换服务</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='18' width='24' height='10' rx='2' fill='%234da3ff'/%3E%3Crect x='7' y='10' width='6' height='8' fill='%234da3ff'/%3E%3Crect x='16' y='12' width='9' height='6' fill='%233ecf8e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <div class="logo">Gerber → STL</div>
+  <div class="subtitle">PCB 曝光掩膜 3D 模型生成 · 光固化LCD打印机曝光干膜制作PCB 参考 svg2stl.py</div>
+</header>
+
+<main>
+  <!-- 左侧：上传 + 文件列表 + 参数 -->
+  <aside class="panel">
+    <section class="card collapsible" id="card-upload">
+      <h2>① 上传文件</h2>
+      <div class="card-body">
+        <div id="dropzone">
+          <div class="dz-inner">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <div>拖拽 Gerber / ZIP 到此处，或</div>
+            <button id="browse-btn" class="btn">选择文件</button>
+            <div class="hint">支持 .gbr / .gtl / .gbl / .gts / .gbs / .svg / .zip（多选）</div>
+          </div>
+          <input type="file" id="file-input" multiple accept=".gbr,.gtl,.gbl,.gts,.gbs,.gto,.gbo,.gml,.gm1,.gko,.svg,.zip,.art,.ger,.phd" hidden>
+        </div>
+        <div id="upload-status" class="upload-status" hidden></div>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="card-files">
+      <h2>② 文件列表</h2>
+      <div class="card-body">
+        <ul id="file-list" class="file-list">
+          <li class="empty-placeholder">尚未上传文件</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="card-params">
+      <h2>③ 转换参数</h2>
+      <div class="card-body">
+      <div class="field">
+        <label>曝光材料（二选一）</label>
+        <div class="material-row">
+          <button type="button" class="btn material active" data-material="dryfilm"
+                  title="经蚀刻实测：表现正性，图案遮挡保留 → 凸起=图案区（提取黑色）">
+            <span class="m-title">感光干膜</span>
+            <span class="m-sub">正性 · 图案遮挡保留</span>
+          </button>
+          <button type="button" class="btn material" data-material="positive"
+                  title="经蚀刻实测：表现负性，图案镂空透光 → 凸起=非图案区（提取白色）">
+            <span class="m-title">正性图层</span>
+            <span class="m-sub">负性 · 图案镂空透光</span>
+          </button>
+        </div>
+      </div>
+      <div class="field" id="thickness-field">
+        <label for="thickness">厚度（mm）<span class="hint-inline" id="thickness-hint">STL 的 Z 向厚度</span></label>
+        <input type="number" id="thickness" value="1.0" min="0.05" max="50" step="0.05">
+      </div>
+      <div class="field">
+        <label>输出格式</label>
+        <div class="format-row">
+          <button type="button" class="btn fmt active" data-fmt="pwmb"
+                  title="Anycubic 光固化切片文件（Photon M3 Plus），拷贝到 U 盘直接打印">
+            <span class="m-title">PWMB 直印</span>
+            <span class="m-sub">M3 Plus · U盘直印</span>
+          </button>
+          <button type="button" class="btn fmt" data-fmt="stl"
+                  title="通用 3D 模型，可再切片">
+            <span class="m-title">STL 模型</span>
+            <span class="m-sub">通用 · 可再切片</span>
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="pixel-size">精度 pixel size（mm）<span class="hint-inline">0.025 = 原版默认，越小越精细</span></label>
+        <input type="number" id="pixel-size" value="0.025" min="0.005" max="1" step="0.0025">
+        <div class="quick-sizes">
+          <button type="button" class="btn size" data-size="0.0125">0.0125 极精细</button>
+          <button type="button" class="btn size" data-size="0.025">0.025 精细</button>
+          <button type="button" class="btn size" data-size="0.05">0.05 均衡</button>
+          <button type="button" class="btn size" data-size="0.1">0.1 快速</button>
+        </div>
+      </div>
+      <div class="field" id="exposure-field" hidden>
+        <label for="exposure">曝光时间（秒）<span class="hint-inline" id="exposure-hint">所有层统一 · 干膜建议 20-30s</span></label>
+        <div class="exposure-row">
+          <input type="number" id="exposure" value="25" min="0.1" max="600" step="0.5">
+        </div>
+        <div class="quick-sizes">
+          <button type="button" class="btn exp" data-exp="20">20s</button>
+          <button type="button" class="btn exp" data-exp="30">30s</button>
+          <button type="button" class="btn exp" data-exp="120">120s</button>
+          <button type="button" class="btn exp" data-exp="150">150s</button>
+        </div>
+      </div>
+      <div class="field checkbox-field">
+        <label title="左右翻转输出。光固化打印机曝光 PCB 光膜通常需要镜像">
+          <input type="checkbox" id="mirror" checked>
+          <span>镜像（左右翻转，光固化曝光用）</span>
+        </label>
+      </div>
+      <button id="convert-btn" class="btn primary wide" disabled>转换为 STL</button>
+      </div>
+    </section>
+
+    <section class="card" id="job-card" hidden>
+      <h2>④ 转换进度</h2>
+      <div class="card-body">
+        <div class="progress-wrap">
+          <div class="progress-bar"><div id="progress-fill"></div></div>
+          <div class="progress-text"><span id="progress-pct">0%</span> · <span id="progress-stage">排队中</span></div>
+        </div>
+        <div id="job-error" class="error-msg" hidden></div>
+        <div id="job-stats" class="stats" hidden></div>
+        <a id="download-btn" class="btn success wide" hidden>⬇ 下载 STL</a>
+      </div>
+    </section>
+  </aside>
+
+  <!-- 右侧：预览区 -->
+  <section class="panel preview-panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="gerber">Gerber 预览</button>
+      <button class="tab" data-tab="mask">掩膜预览</button>
+      <button class="tab" data-tab="stl">3D 预览</button>
+      <div class="tab-actions">
+        <label class="invert-toggle" title="黑白对调显示：查看另一种曝光材料的提取效果">
+          <input type="checkbox" id="preview-invert"> 反相显示
+        </label>
+      </div>
+    </div>
+    <div class="tab-body">
+      <div id="tab-gerber" class="tab-pane active">
+        <div class="preview-empty" id="gerber-empty">
+          <p>上传并选择文件后在此预览</p>
+          <p class="hint">黑色 = 图案 · 凸起区域：感光干膜（正性）取黑色图案，正性图层（负性）取白色</p>
+        </div>
+        <div id="gerber-view" class="svg-wrap" hidden></div>
+      </div>
+      <div id="tab-mask" class="tab-pane">
+        <div class="preview-empty">
+          <p>转换完成后在此查看实际提取的二值掩膜</p>
+          <p class="hint">即 STL 模型的俯视图（黑 = 凸起）</p>
+        </div>
+        <div id="mask-view" class="svg-wrap" hidden></div>
+      </div>
+      <div id="tab-stl" class="tab-pane">
+        <div class="preview-empty">
+          <p>转换完成后在此进行 3D 预览</p>
+          <p class="hint">鼠标左键旋转 · 滚轮缩放 · 右键平移</p>
+        </div>
+        <div id="stl-view" hidden></div>
+      </div>
+    </div>
+    <div class="preview-info" id="preview-info"></div>
+  </section>
+</main>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "{{ url_for('static', filename='vendor/three.module.js') }}",
+    "three/addons/": "{{ url_for('static', filename='vendor/') }}"
+  }
+}
+</script>
+<script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

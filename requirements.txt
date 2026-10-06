@@ -1,0 +1,6 @@
+flask>=2.3
+gerbonara>=1.5
+cairosvg>=2.5
+pillow>=8.3
+numpy>=1.20
+numpy-stl>=2.16
